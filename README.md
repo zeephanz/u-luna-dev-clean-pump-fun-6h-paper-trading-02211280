@@ -1,53 +1,21 @@
-# Crowd-Dip Ladder — Pump.fun 6H Paper Trading
+# Probe-and-Pyramid Pump.fun Paper Trader
 
-Deterministic paper-trading bot for the make.fun `pumpfun-replay` benchmark
-(10 SOL paper capital, ranked by net PnL, guardrail: round trips on 20+ coins,
-max drawdown 50%).
+Deterministic paper-trading bot for the Clean Pump.fun 6H replay (10 SOL, max 5 positions,
+per-batch buy cap 1% of a coin's real reserve, 2-slot latency).
 
-Strategy (`main.ts`, SDK vendored in `vendor/makefun-bot.ts`):
+- **Sleeve A — probe-and-pyramid:** 0.03 SOL probes on fresh coins that just proved demand
+  (real reserve 6–14 SOL within 60 s of creation, creator share of buy volume ≤ 22%, sell
+  share ≤ 3%). Winners are pyramided fill by fill across batches (only while the position is
+  up ≥ 12%, price within 6% of peak, buy flow dominant) up to 15% of the coin's real reserve.
+  Exits are mechanical: bank 60% at +50%, trail 12% (20% after the second bank at +150%),
+  hard-stop −18%, recycle stagnant probes after 180 s.
+- **Sleeve B — big-coin dip (disabled):** a reserved slot for a ≥ 55 SOL coin dipping 20–45%
+  from a ≥ 3× peak was built and graded, but it churn-added into falling coins, bled curve
+  fees, and cut dev net PnL from +1.60 to +0.76 SOL, so it ships switched off (`B_RES`).
+- **Guardrail pace:** if round trips fall behind a 23-coin/6 h schedule after hour two,
+  sleeve A filters loosen until the ≥ 20-coin guardrail is safely covered.
+- Buys use a tight 3% slippage cap (rejected orders cost nothing); sells are wide open so an
+  exit is never refused. No clock or randomness: event timestamps only, so both grading
+  executions produce identical action logs.
 
-- **Entry (crowd-dip):** curve real reserves 35–78 SOL, price dipped 12–30% from
-  its 1400-slot high, at least 70 SOL of buy volume from 25+ distinct buyers in
-  the last 250 slots, curve age at least 500 slots.
-- **Ladder:** initial slice up to 0.55 SOL (never above the 1%-of-real-reserve
-  order cap), then press slices of the same size while the crowd is still present
-  (buy volume 250 slots ≥ 35 SOL), up to 2.2 SOL invested per coin, at most
-  4 main positions and 8.8 SOL total exposure.
-- **Exits:** hard stop at −15% of invested, bank 80% at +68%, a further 70% of
-  the remainder at +160%, trailing stop (arm +35%, trail 20%) below
-  near-completion reserves, 6000-slot time stop unless up 50%+.
-- **Guardrail probes:** tiny 0.015 SOL round trips on liquid curves (real
-  reserves ≥ 30 SOL) once the run is underway, until 24 distinct coins hold a
-  round trip.
-- Deterministic: no clock, no randomness; candidates sorted by score then mint.
-
-## Verified dev-window grade
-
-Reproduced locally with kit `grade-local` (process driver) at commit
-`e547057`, byte-for-byte on L1 regrade:
-
-- Net PnL **+1.5185 SOL** on 10 SOL paper capital (+15.19% return);
-  kit 90% interval −2.04 to +5.90 SOL.
-- 87 fills over 30 coins, 31 round trips, win rate 16.1%,
-  max drawdown 16.33%, 0 rejected and 0 failed orders.
-- Fees 0.4133 SOL curve + 0.0092 SOL tx; at 2× fees net PnL would
-  still be +1.0846 SOL on this window.
-- Guardrails met: 30 coins hold a round trip of at least 0.01 SOL
-  (31 such round trips, above the 20-coin bar) and drawdown is well
-  under the 50% cap.
-
-## Risk / forward-window note
-
-This is a single dev window, not a promise for the unseen forward
-window. Gains are concentrated: the top 3 coins made 100% of the
-gains, and without them net PnL is −1.83 SOL, so the result depends
-on a few crowd-dip entries reaching the +68% bank rather than on a
-high hit rate (16.1% of round trips won). A forward window with
-fewer deep, crowded curves (real 35–78 SOL, ≥70 SOL buy volume in
-250 slots), faster post-dip continuation down through the −15%
-stop, or thinner exit liquidity could erase the edge; the wide
-90% interval above includes a loss. Sizing is deliberately bounded
-(≤2.2 SOL per coin, ≤4 main positions, ≤8.8 SOL exposure, slices
-capped at 1% of real reserves) to keep any single failed dip from
-dominating the book, and the 0.015 SOL probes exist only to satisfy
-the 20-coin round-trip guardrail, not as a profit source.
+`vendor/makefun-bot.ts` is the kit's SDK shim, vendored byte for byte. Run: `node main.ts`.
